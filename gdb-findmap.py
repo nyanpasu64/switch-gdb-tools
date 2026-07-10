@@ -89,14 +89,20 @@ class BacktraceSwitch(gdb.Command):
         prev_fp = 0
         while fp != 0 and prev_fp != fp:
             prev_fp = fp
-            ret = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
+            try:
+                ret = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
+            except gdb.MemoryError as e:
+                print("Error reading saved PC:", e)
+                break
             pc = max(ret - 4, 0)  # preserve nullptr
             self.__print_addr(depth, fp, pc, mappings, map_offset)
 
-            fp = int.from_bytes(proc.read_memory(fp, 8), "little")
+            try:
+                fp = int.from_bytes(proc.read_memory(fp, 8), "little")
+            except gdb.MemoryError as e:
+                print("Error reading parent frame:", e)
+                break
             depth += 1
-            # except MemoryError, print a nice little error code?
-            # (read_memory(): memoryview).tobytes()?
 
     def __print_addr(
         self,
