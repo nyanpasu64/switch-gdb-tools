@@ -14,6 +14,10 @@ class Mapping:
     end: int
 
 
+def read_register(register: str | gdb.RegisterDescriptor | int) -> int:
+    return int(gdb.newest_frame().read_register(register))
+
+
 class BacktraceSwitch(gdb.Command):
     """bts [0x100000]
     Prints a backtrace of the current thread, relative to .text.
@@ -70,19 +74,24 @@ class BacktraceSwitch(gdb.Command):
         mappings = self.__get_mappings()
 
         # Print active function.
-        sp = int(gdb.newest_frame().read_register("sp"))
-        ip = int(gdb.newest_frame().read_register("pc"))
-        self.__print_addr(0, ip, mappings, map_offset, sp)
+        sp = read_register("sp")  # x31: *data
+        pc = read_register("pc")  # x__: *code
+        self.__print_addr(0, sp, pc, mappings, map_offset)
+
+        # Print return address of svcWaitSynchronization().
+        lr = read_register("lr")  # x30: *code
+        pc = max(lr - 4, 0)  # preserve nullptr
+        self.__print_addr("0.1", "(lr):", pc, mappings, map_offset)
 
         # Unwind the frame pointers.
-        fp = int(gdb.newest_frame().read_register("fp"))
+        fp = read_register("fp")  # x29: *data
         depth = 1
         prev_fp = 0
         while fp != 0 and prev_fp != fp:
             prev_fp = fp
             ret = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
-            ip = max(ret - 4, 0)  # preserve nullptr
-            self.__print_addr(depth, ip, mappings, map_offset, fp)
+            pc = max(ret - 4, 0)  # preserve nullptr
+            self.__print_addr(depth, fp, pc, mappings, map_offset)
 
             fp = int.from_bytes(proc.read_memory(fp, 8), "little")
             depth += 1
@@ -91,28 +100,30 @@ class BacktraceSwitch(gdb.Command):
 
     def __print_addr(
         self,
-        depth: int,
-        ip: int,
+        depth: object,
+        frame: int | str | None,
+        pc: int,
         mappings: list[Mapping],
         map_offset: int,
-        frame: int | None,
     ):
         """the user must pass in the right map offset for the file.
         if it's the wrong file it's your responsibility to catch."""
 
         frame_str = ""
-        if frame is not None:
+        if isinstance(frame, int):
             frame_str = f"(0x{frame:x}) "
+        elif isinstance(frame, str):
+            frame_str = frame + " "
 
         for mapping in mappings:
-            if mapping.start <= ip and ip < mapping.end:
-                ip_relative = ip - mapping.start
+            if mapping.start <= pc and pc < mapping.end:
+                pc_relative = pc - mapping.start
                 print(
-                    f"#{depth} {frame_str}{mapping.filename} + 0x{ip_relative+map_offset:x}"
+                    f"#{depth} {frame_str}{mapping.filename} + 0x{pc_relative+map_offset:x}"
                 )
                 break
         else:
-            print(f"#{depth} {frame_str}0x{ip:x}")
+            print(f"#{depth} {frame_str}0x{pc:x}")
 
 
 # register class instance
