@@ -58,6 +58,7 @@ class BacktraceSwitch(gdb.Command):
                 print(line)
                 foundStart = True
 
+        print()
         return mappings
 
     @override
@@ -81,7 +82,7 @@ class BacktraceSwitch(gdb.Command):
         # Print return address of svcWaitSynchronization().
         lr = read_register("lr")  # x30: *code
         pc = max(lr - 4, 0)  # preserve nullptr
-        self.__print_addr("0.1", "(lr):", pc, mappings, map_offset)
+        self.__print_addr("0.1", "(call site)", pc, mappings, map_offset)
 
         # Unwind the frame pointers.
         fp = read_register("fp")  # x29: *data
