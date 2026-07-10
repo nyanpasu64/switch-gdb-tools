@@ -3,18 +3,8 @@ import pprint
 import shlex
 from typing import TYPE_CHECKING, override
 
-
 if TYPE_CHECKING:
     import gdb
-
-# https://github.com/Tencent/flare/blob/81386ff6329335ca03e2c68ba938f732e548d822/flare/tools/gdb-plugin.py
-# def _cast_to_int(value: gdb.Value):
-#     """Cast `gdb.Value` to `int`."""
-#     # GDB 7.2 cannot cast `gdb.Value` to `int` directly.
-#     try:
-#         return int(value.cast(gdb.lookup_type('long')))
-#     except gdb.error:
-#         return int(value.cast(gdb.lookup_type('int')))
 
 
 @dataclass
@@ -25,6 +15,14 @@ class Mapping:
 
 
 class BacktraceSwitch(gdb.Command):
+    """bts [0x100000]
+    Prints a backtrace of the current thread, relative to .text.
+    If you pass in the address of .text in a decompiler, adds it to output absolute addresses.
+
+    https://github.com/NationalSecurityAgency/ghidra/issues/6248 alternatively create label .text at .text
+    and enter `.text+(offset)`.
+    """
+
     from_tty: bool
 
     """Find memory mapping, source file and offset corresponding to address"""
@@ -60,14 +58,6 @@ class BacktraceSwitch(gdb.Command):
 
     @override
     def invoke(self, arg: str, from_tty: bool, /):
-        """bts [0x100000]
-        Returns addresses relative to .text.
-        If you pass the Ghidra base address of .text, outputs absolute addresses in the
-        Ghidra pre-relocation memory map.
-
-        https://github.com/NationalSecurityAgency/ghidra/issues/6248 alternatively create label .text at .text
-        and enter `.text+(offset)`.
-        """
         args = [""] + shlex.split(arg)
         self.from_tty = from_tty
 
@@ -75,22 +65,26 @@ class BacktraceSwitch(gdb.Command):
         if 1 < len(args):
             map_offset = int(args[1], 0)
 
+        # Get addresses.
         proc = gdb.selected_inferior()
         mappings = self.__get_mappings()
 
+        # Print active function.
+        sp = int(gdb.newest_frame().read_register("sp"))
         ip = int(gdb.newest_frame().read_register("pc"))
-        self.__print_addr(0, ip, mappings, map_offset, None)
+        self.__print_addr(0, ip, mappings, map_offset, sp)
 
-        curr_fp = int(gdb.newest_frame().read_register("fp"))
+        # Unwind the frame pointers.
+        fp = int(gdb.newest_frame().read_register("fp"))
         depth = 1
         prev_fp = 0
-        while curr_fp != 0 and prev_fp != curr_fp:
-            prev_fp = curr_fp
-            ret = int.from_bytes(proc.read_memory(curr_fp + 8, 8), "little")
-            ip = ret - 4
-            self.__print_addr(depth, ip, mappings, map_offset, curr_fp)
+        while fp != 0 and prev_fp != fp:
+            prev_fp = fp
+            ret = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
+            ip = max(ret - 4, 0)  # preserve nullptr
+            self.__print_addr(depth, ip, mappings, map_offset, fp)
 
-            curr_fp = int.from_bytes(proc.read_memory(curr_fp, 8), "little")
+            fp = int.from_bytes(proc.read_memory(fp, 8), "little")
             depth += 1
             # except MemoryError, print a nice little error code?
             # (read_memory(): memoryview).tobytes()?
@@ -106,17 +100,20 @@ class BacktraceSwitch(gdb.Command):
         """the user must pass in the right map offset for the file.
         if it's the wrong file it's your responsibility to catch."""
 
-        frame = frame
+        frame_str = ""
+        if frame is not None:
+            frame_str = f"(0x{frame:x}) "
 
         for mapping in mappings:
             if mapping.start <= ip and ip < mapping.end:
-                ptr_offset = ip - mapping.start
+                ip_relative = ip - mapping.start
                 print(
-                    f"#{depth:<2} 0x{ip:x} ({mapping.filename} + 0x{ptr_offset+map_offset:x})"
+                    f"#{depth} {frame_str}{mapping.filename} + 0x{ip_relative+map_offset:x}"
                 )
                 break
         else:
-            print(f"#{depth:<2} 0x{ip:x} (???)")
+            print(f"#{depth} {frame_str}0x{ip:x}")
 
 
-BacktraceSwitch()
+# register class instance
+BacktraceSwitch()  # pyright: ignore[reportUnusedCallResult]
