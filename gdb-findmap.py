@@ -21,7 +21,8 @@ def read_register(register: str | gdb.RegisterDescriptor | int) -> int:
 class BacktraceSwitch(gdb.Command):
     """bts [0x100000]
     Prints a backtrace of the current thread, relative to .text.
-    If you pass in the address of .text in a decompiler, adds it to output absolute addresses.
+    Adds the default homebrew base address of 0x100000 for Ghidra compatibility.
+    You can pass in a different base address including 0.
 
     https://github.com/NationalSecurityAgency/ghidra/issues/6248 alternatively create label .text at .text
     and enter `.text+(offset)`.
@@ -66,7 +67,7 @@ class BacktraceSwitch(gdb.Command):
         args = [""] + shlex.split(arg)
         self.from_tty = from_tty
 
-        map_offset = 0
+        map_offset = 0x100000
         if 1 < len(args):
             map_offset = int(args[1], 0)
 
@@ -122,11 +123,15 @@ class BacktraceSwitch(gdb.Command):
         elif isinstance(frame, str):
             frame_str = frame + " "
 
+        at = "+"
+        if map_offset != 0:
+            at = "@"
+
         for mapping in mappings:
             if mapping.start <= pc and pc < mapping.end:
                 pc_relative = pc - mapping.start
                 print(
-                    f"#{depth} {frame_str}{mapping.filename} + 0x{pc_relative+map_offset:x}"
+                    f"#{depth} {frame_str}{mapping.filename} {at} 0x{pc_relative+map_offset:x}"
                 )
                 break
         else:
