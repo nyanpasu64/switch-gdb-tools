@@ -94,20 +94,14 @@ class BacktraceSwitch(gdb.Command):
     and enter `.text+(offset)`.
     """
 
-    from_tty: bool
-
-    """Find memory mapping, source file and offset corresponding to address"""
-
     def __init__(self):
         super(BacktraceSwitch, self).__init__(
             "bts", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION
         )
-        self.from_tty = False  # tmp
 
     @override
     def invoke(self, arg: str, from_tty: bool, /):
         args = [""] + shlex.split(arg)
-        self.from_tty = from_tty
 
         map_offset = int(get(args, 1, default=ELF_DEFAULT_BASE))
 
@@ -158,18 +152,12 @@ class PrintAddr(gdb.Command):
     You can pass in a different base address including 0.
     """
 
-    from_tty: bool
-
-    """Find memory mapping, source file and offset corresponding to address"""
-
     def __init__(self):
         super().__init__("paddr", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
-        self.from_tty = False  # tmp
 
     @override
     def invoke(self, arg: str, from_tty: bool, /):
         args = [""] + shlex.split(arg)
-        self.from_tty = from_tty
 
         addr = int(args[1], 0)
         map_offset = int(get(args, 2, default=ELF_DEFAULT_BASE))
