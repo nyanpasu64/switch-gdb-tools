@@ -28,7 +28,17 @@ def get(arr: Sequence[T], idx: int, default: T) -> T:
     return default
 
 
-def get_mappings(from_tty: bool) -> list[Mapping]:
+SUBTRACT = 4  # 4 points to the correct call site (not return address), but 0 is consistent with gdb.
+_print = print
+
+
+def get_mappings(from_tty: bool, do_print: bool = False) -> list[Mapping]:
+    print = _print
+    if not do_print:
+        print = (  # pyright: ignore[reportUnknownVariableType]
+            lambda *args, **kwargs: None  # pyright: ignore[reportUnknownLambdaType]
+        )
+
     lines: list[str] = gdb.execute("monitor get info", from_tty, True).split("\n")
     print("monitor get info:")
     foundStart = False
@@ -116,8 +126,8 @@ class BacktraceSwitch(gdb.Command):
 
         # Print return address of svcWaitSynchronization().
         lr = read_register("lr")  # x30: *code
-        pc = max(lr - 4, 0)  # preserve nullptr
-        print_addr("0.1", "(call site)", pc, mappings, map_offset)
+        pc = max(lr - SUBTRACT, 0)  # preserve nullptr
+        print_addr("0.1", "(last LR)", pc, mappings, map_offset)
 
         # Unwind the frame pointers.
         fp = read_register("fp")  # x29: *data
@@ -130,7 +140,7 @@ class BacktraceSwitch(gdb.Command):
             except gdb.MemoryError as e:
                 print("Error reading saved PC:", e)
                 break
-            pc = max(ret - 4, 0)  # preserve nullptr
+            pc = max(ret - SUBTRACT, 0)  # preserve nullptr
             print_addr(depth, fp, pc, mappings, map_offset)
 
             try:
@@ -142,7 +152,7 @@ class BacktraceSwitch(gdb.Command):
 
 
 # register class instance
-BacktraceSwitch()  # pyright: ignore[reportUnusedCallResult]
+_ = BacktraceSwitch()
 
 
 class PrintAddr(gdb.Command):
@@ -154,6 +164,7 @@ class PrintAddr(gdb.Command):
 
     def __init__(self):
         super().__init__("paddr", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
+        gdb.execute("alias pptr = paddr")
 
     @override
     def invoke(self, arg: str, from_tty: bool, /):
@@ -166,3 +177,36 @@ class PrintAddr(gdb.Command):
         proc = gdb.selected_inferior()
         mappings = get_mappings(from_tty)
         print_addr("", "", addr, mappings, map_offset)
+
+
+_ = PrintAddr()
+
+
+class Symbols(gdb.Command):
+    """Load symbols from all files, for platforms without working `share`."""
+
+    def __init__(self) -> None:
+        super().__init__("symbols", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
+        # https://stackoverflow.com/questions/74952006/setting-command-alias-through-python-api-in-gdb
+        gdb.execute("alias syms = symbols")
+
+    @override
+    def invoke(self, arg: str, from_tty: bool, /):
+        args = [""] + shlex.split(arg)
+
+        mappings = get_mappings(from_tty)
+        for mapping in mappings:
+            try:
+                gdb.execute(
+                    f"symbol-file -o {mapping.start} {shlex.quote(mapping.filename)}"
+                )
+            except gdb.error as e:
+                print(e)
+            else:
+                print(f"Reading symbols from {mapping.filename}...")
+
+
+_ = Symbols()
+
+
+del _
