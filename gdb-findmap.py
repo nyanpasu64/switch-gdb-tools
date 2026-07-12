@@ -209,4 +209,30 @@ class Symbols(gdb.Command):
 _ = Symbols()
 
 
+class AttachToName(gdb.Command):
+    """Search for the most recent process name containing a given substring, and attach to it."""
+
+    def __init__(self):
+        super().__init__("name", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
+        gdb.execute("alias pgrep = name")
+
+    @override
+    def invoke(self, argument: str, from_tty: bool) -> None:
+        name = argument.strip()
+
+        lines: list[str] = gdb.execute("info os processes", from_tty, True).split("\n")
+        for line in reversed(lines):  # test most recent first
+            words = [word.strip() for word in line.split(maxsplit=1)]
+            if len(words) > 1 and name in words[1]:
+                print(f"Attaching to {words[0]}")
+                gdb.execute(f"attach {words[0]}", from_tty)
+                break
+
+        else:
+            print(f"cannot attach to {name} (not found)")
+
+
+_ = AttachToName()
+
+
 del _
