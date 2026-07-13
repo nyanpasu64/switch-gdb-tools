@@ -224,8 +224,13 @@ class AttachToName(gdb.Command):
         for line in reversed(lines):  # test most recent first
             words = [word.strip() for word in line.split(maxsplit=1)]
             if len(words) > 1 and name in words[1]:
-                print(f"Attaching to {words[0]}")
+                try:
+                    gdb.execute(f"detach", from_tty)
+                except gdb.error:
+                    pass
+
                 gdb.execute(f"attach {words[0]}", from_tty)
+                gdb.execute("syms", from_tty)
                 break
 
         else:
