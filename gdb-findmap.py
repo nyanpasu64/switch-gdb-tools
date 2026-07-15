@@ -110,6 +110,7 @@ class BacktraceSwitch(gdb.Command):
     Prints a backtrace of the current thread, relative to .text.
     Adds the default homebrew base address of 0x100000 for Ghidra compatibility.
     You can pass in a different base address including 0.
+    Values below 0 output absolute addresses.
 
     https://github.com/NationalSecurityAgency/ghidra/issues/6248 alternatively create label .text at .text
     and enter `.text+(offset)`.
@@ -128,7 +129,11 @@ class BacktraceSwitch(gdb.Command):
 
         # Get addresses.
         proc = gdb.selected_inferior()
-        mappings = get_mappings(from_tty)
+        if map_offset < 0:
+            map_offset = 0
+            mappings = []
+        else:
+            mappings = get_mappings(from_tty)
 
         # Print active function.
         sp = read_register("sp")  # x31: *data
