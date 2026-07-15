@@ -1,6 +1,5 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-import pprint
 import shlex
 from typing import TYPE_CHECKING, TypeVar, override
 
@@ -136,11 +135,11 @@ class BacktraceSwitch(gdb.Command):
         while fp != 0 and prev_fp != fp:
             prev_fp = fp
             try:
-                ret = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
+                saved_pc = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
             except gdb.MemoryError as e:
                 print("Error reading saved PC:", e)
                 break
-            pc = max(ret - SUBTRACT, 0)  # preserve nullptr
+            pc = max(saved_pc - SUBTRACT, 0)  # preserve nullptr
             print_addr(depth, fp, pc, mappings, map_offset)
 
             try:
@@ -215,6 +214,7 @@ class AttachToName(gdb.Command):
     def __init__(self):
         super().__init__("name", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
         gdb.execute("alias pgrep = name")
+        gdb.execute("alias proc = name")
 
     @override
     def invoke(self, argument: str, from_tty: bool) -> None:
