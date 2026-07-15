@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+import re
 import shlex
 import time
 from typing import TYPE_CHECKING, TypeVar, override
@@ -261,3 +262,66 @@ _ = AttachToName()
 
 
 del _
+
+
+# --------------------------------------------------------------------------------
+# previously unwind_nx.py
+import gdb.unwinder
+from gdb.unwinder import Unwinder
+
+
+@dataclass
+class FrameId:
+    sp: gdb.Value
+    pc: gdb.Value
+    special: gdb.Value | None = None
+
+
+# https://developers.redhat.com/articles/2023/06/19/debugging-gdb-create-custom-stack-winders#building_an_example_use_case-h2
+class nx_unwinder(Unwinder):
+    def __init__(self):
+        super().__init__("nx_unwinder")
+
+    @override
+    def __call__(self, frame: gdb.PendingFrame, /) -> gdb.UnwindInfo | None:
+        print(frame.name(), frame.level())
+
+        # typeshed error: pending_frame.name() is str | None!!!
+        if frame.level() == 0 and frame.name() and re.match(r"^svc[A-Z]", frame.name()):
+            # service call that's all prologue/epilogue with no stack return address
+            fp = frame.read_register("fp")  # data
+            old_fp = gdb.parse_and_eval(f"*((uintptr_t *) {fp})")  # data
+            old_pc = frame.read_register("lr")  # code
+
+            # lmao redhat's `frame_sp` is the *saved* call-time sp except in prologue...
+            # it's *not* the runtime sp.
+            # `runon.S` relies on redzone that ARM64 lacks, and asm 5-6 (call and rsp
+            # restoration) have a self-frame RSP, but the redhat disassembler uses the
+            # *entry* RSP as the "true" one. we can copy that with fp.
+            #
+            # svcSleepThread and svcSendSyncRequest are just svc->ret which do not push
+            # to the stack, so we can assume sp is accurate (and not have to reconstruct
+            # it). could be false for other svcs but i'll fix it if it happens.
+
+            # ...wtf, arm64 pushes the return address not to stack but a *register*,
+            # then the callee pushes it to the *bottom* of its stack frame *skipping*
+            # the entire local variable section, then populates the locals after
+            sp = frame.read_register("sp")  # data
+            pc = frame.read_register("pc")  # code
+
+            # ~~Use `special` to avoid gdb thinking it's the same as the parent frame~~
+            # not actually needed!
+            btf = frame.create_unwind_info(FrameId(sp=sp, pc=pc))  # special=old_pc
+            btf.add_saved_register("sp", fp)
+            btf.add_saved_register("x29", old_fp)
+            btf.add_saved_register("pc", old_pc)
+            print(btf)
+            return btf
+
+        # terminate bt to avoid gdb internal errors
+        # https://joyeecheung.github.io/blog/2026/03/24/teaching-gdb-to-unwind-v8-jit-frames-on-x64/
+
+        return None
+
+
+gdb.unwinder.register_unwinder(None, nx_unwinder(), replace=True)
