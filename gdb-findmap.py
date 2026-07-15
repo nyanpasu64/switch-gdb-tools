@@ -86,11 +86,20 @@ def print_addr(
         if mapping.start <= pc and pc < mapping.end:
             pc_relative = pc - mapping.start
             print(
-                f"#{depth} {frame_str}{mapping.filename} {at} 0x{pc_relative+map_offset:x}"
+                f"#{depth} {frame_str}{mapping.filename} {at} 0x{pc_relative+map_offset:x}",
+                end="",
             )
             break
     else:
-        print(f"#{depth} {frame_str}0x{pc:x}")
+        print(f"#{depth} {frame_str}0x{pc:x}", end="")
+
+    addr_str = gdb.execute(f"info symbol 0x{pc:x}", to_string=True)
+    if not addr_str.startswith("No symbol"):
+        print(" =", addr_str.strip().replace(" in section .text", ""))
+    else:
+        print()
+
+    # https://stackoverflow.com/questions/62763442/is-there-a-gdb-python-api-for-info-symbol
 
 
 ELF_DEFAULT_BASE = 0x100000
