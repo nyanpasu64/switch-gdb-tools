@@ -277,20 +277,45 @@ class FrameId:
     special: gdb.Value | None = None
 
 
+TOP_LEVELS: set[str] = {"main", "_EntryWrap"}
+
+
 # https://developers.redhat.com/articles/2023/06/19/debugging-gdb-create-custom-stack-winders#building_an_example_use_case-h2
-class nx_unwinder(Unwinder):
+class NxUnwinder(Unwinder):
+    """Note: stack pointer reconstruction is wrong when unwinding past a prologue to a
+    function that called alloca(). If you want locals, run `python NxUnwinder.disable_fp()`.
+    """
+
     def __init__(self):
-        super().__init__("nx_unwinder")
+        super().__init__("NxUnwinder")
+
+    fp_enabled: bool = True
+
+    @staticmethod
+    def disable_fp():
+        prev = NxUnwinder.fp_enabled
+        NxUnwinder.fp_enabled = False
+        if prev != False:
+            gdb.invalidate_cached_frames()
+
+    @staticmethod
+    def enable_fp():
+        prev = NxUnwinder.fp_enabled
+        NxUnwinder.fp_enabled = True
+        if prev != True:
+            gdb.invalidate_cached_frames()
 
     @override
     def __call__(self, frame: gdb.PendingFrame, /) -> gdb.UnwindInfo | None:
-        print(frame.name(), frame.level())
+        name = frame.name()
+        sp = frame.read_register("sp")  # data
+        fp = frame.read_register("fp")  # data
+        pc = frame.read_register("pc")  # code
+        print(f"[{frame.level()}] {name} @ {pc}")
 
         # typeshed error: pending_frame.name() is str | None!!!
-        if frame.level() == 0 and frame.name() and re.match(r"^svc[A-Z]", frame.name()):
+        if frame.level() == 0 and name and re.match(r"^svc[A-Z]", name):
             # service call that's all prologue/epilogue with no stack return address
-            fp = frame.read_register("fp")  # data
-            old_fp = gdb.parse_and_eval(f"*((uintptr_t *) {fp})")  # data
             old_pc = frame.read_register("lr")  # code
 
             # lmao redhat's `frame_sp` is the *saved* call-time sp except in prologue...
@@ -306,16 +331,37 @@ class nx_unwinder(Unwinder):
             # ...wtf, arm64 pushes the return address not to stack but a *register*,
             # then the callee pushes it to the *bottom* of its stack frame *skipping*
             # the entire local variable section, then populates the locals after
-            sp = frame.read_register("sp")  # data
-            pc = frame.read_register("pc")  # code
 
             # ~~Use `special` to avoid gdb thinking it's the same as the parent frame~~
             # not actually needed!
             btf = frame.create_unwind_info(FrameId(sp=sp, pc=pc))  # special=old_pc
-            btf.add_saved_register("sp", fp)
-            btf.add_saved_register("x29", old_fp)
-            btf.add_saved_register("pc", old_pc)
-            print(btf)
+            btf.add_saved_register("sp", sp)  # data
+            btf.add_saved_register("x29", fp)  # data
+            btf.add_saved_register("pc", old_pc)  # code
+            # print(btf)
+            return btf
+
+        elif self.fp_enabled:
+            # presuppose we're not in the prologue/epilogue. this should be rare since
+            # apps only sleep in svc* calls. if we are in the prologue (eg. function
+            # breakpoints?) we'll unwind our caller's frame instead.
+            old_fp = gdb.parse_and_eval(f"*((uintptr_t *) {fp})")  # data
+            old_pc = gdb.parse_and_eval(f"*((uintptr_t *) {int(fp) + 8})")  # data
+
+            # it *is* possible to set sp = *after* prologue, but this might break local
+            # printing?
+            btf = frame.create_unwind_info(FrameId(sp=old_fp, pc=pc))  # special=old_pc
+
+            if name in TOP_LEVELS:
+                pass  # unwinding past the entry point gives gdb enough rope to hang itself on
+            else:
+                # this *will* be wrong if the caller ran alloca().
+                # if you want locals, run `python NxUnwinder.disable_fp()`.
+                btf.add_saved_register("sp", old_fp)  # data
+                btf.add_saved_register("x29", old_fp)  # data
+                btf.add_saved_register("pc", old_pc)  # code
+
+            print("fp:", btf, "pc:", old_pc)
             return btf
 
         # terminate bt to avoid gdb internal errors
@@ -324,4 +370,4 @@ class nx_unwinder(Unwinder):
         return None
 
 
-gdb.unwinder.register_unwinder(None, nx_unwinder(), replace=True)
+gdb.unwinder.register_unwinder(None, NxUnwinder(), replace=True)
