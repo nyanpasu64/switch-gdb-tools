@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 import shlex
+import time
 from typing import TYPE_CHECKING, TypeVar, override
 
 if TYPE_CHECKING:
@@ -228,6 +229,9 @@ class AttachToName(gdb.Command):
                     gdb.execute(f"detach", from_tty)
                 except gdb.error:
                     pass
+
+                # Needed to prevent `gdb.error: Attaching to process N failed: 01`
+                time.sleep(0.1)
 
                 gdb.execute(f"attach {words[0]}", from_tty)
                 gdb.execute("syms", from_tty)
