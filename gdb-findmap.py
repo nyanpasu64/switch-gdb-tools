@@ -108,6 +108,10 @@ def print_addr(
 ELF_DEFAULT_BASE = 0x100000
 
 
+def read_word(proc: gdb.Inferior, addr: gdb.Value | int) -> int:
+    return int.from_bytes(proc.read_memory(addr, 8), "little")
+
+
 class BacktraceSwitch(gdb.Command):
     """bts [0x100000]
     Prints a backtrace of the current thread, relative to .text.
@@ -155,7 +159,7 @@ class BacktraceSwitch(gdb.Command):
         while fp != 0 and prev_fp != fp:
             prev_fp = fp
             try:
-                saved_pc = int.from_bytes(proc.read_memory(fp + 8, 8), "little")
+                saved_pc = read_word(proc, fp + 8)
             except gdb.MemoryError as e:
                 print("Error reading saved PC:", e)
                 break
@@ -163,7 +167,7 @@ class BacktraceSwitch(gdb.Command):
             print_addr(depth, fp, pc, mappings, map_offset)
 
             try:
-                fp = int.from_bytes(proc.read_memory(fp, 8), "little")
+                fp = read_word(proc, fp)
             except gdb.MemoryError as e:
                 print("Error reading parent frame:", e)
                 break
@@ -280,6 +284,7 @@ class FrameId:
 
 
 TOP_LEVELS: set[str] = {"main", "_EntryWrap"}
+# PTR = gdb.lookup_type("void").pointer()
 
 
 # https://developers.redhat.com/articles/2023/06/19/debugging-gdb-create-custom-stack-winders#building_an_example_use_case-h2
@@ -309,10 +314,11 @@ class NxUnwinder(Unwinder):
 
     @override
     def __call__(self, frame: gdb.PendingFrame, /) -> gdb.UnwindInfo | None:
+        proc = gdb.selected_inferior()
         name = frame.name()
         sp = frame.read_register("sp")  # data
         fp = frame.read_register("fp")  # data
-        pc = frame.read_register("pc")  # code
+        pc = frame.read_register("pc")  # code, .type = void (*)()
         print(f"[{frame.level()}] {name} @ {pc}")
 
         # typeshed error: pending_frame.name() is str | None!!!
@@ -347,8 +353,8 @@ class NxUnwinder(Unwinder):
             # presuppose we're not in the prologue/epilogue. this should be rare since
             # apps only sleep in svc* calls. if we are in the prologue (eg. function
             # breakpoints?) we'll unwind our caller's frame instead.
-            old_fp = gdb.parse_and_eval(f"*((uintptr_t *) {fp})")  # data
-            old_pc = gdb.parse_and_eval(f"*((uintptr_t *) {int(fp) + 8})")  # data
+            old_fp = gdb.Value(read_word(proc, fp))
+            old_pc = gdb.Value(read_word(proc, int(fp) + 8))
 
             # it *is* possible to set sp = *after* prologue, but this might break local
             # printing?
