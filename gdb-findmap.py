@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, TypeVar, override
 if TYPE_CHECKING:
     import gdb
 
+gdb.execute("set python print-stack full")
+
 
 @dataclass
 class Mapping:
