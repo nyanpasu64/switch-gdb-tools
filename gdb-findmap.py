@@ -31,7 +31,9 @@ def get(arr: Sequence[T], idx: int, default: T) -> T:
     return default
 
 
-SUBTRACT = 4  # 4 points to the correct call site (not return address), but 0 is consistent with gdb.
+SUBTRACT = 0  # 4 points to the correct call site (not return address), but 0 is consistent with gdb.
+# fuck it, = 0 because -4 breaks resolution of "return to exit+0"
+
 _print = print
 
 
