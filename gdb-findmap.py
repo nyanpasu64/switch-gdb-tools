@@ -233,7 +233,8 @@ _ = Symbols()
 
 
 class AttachToName(gdb.Command):
-    """Search for the most recent process name containing a given substring, and attach to it."""
+    """Search for the most recent process name containing a given substring, and attach to it.
+    Also checks for a matching PID."""
 
     def __init__(self):
         super().__init__("name", gdb.COMMAND_USER, gdb.COMPLETE_EXPRESSION)
@@ -247,7 +248,8 @@ class AttachToName(gdb.Command):
         lines: list[str] = gdb.execute("info os processes", from_tty, True).split("\n")
         for line in reversed(lines):  # test most recent first
             words = [word.strip() for word in line.split(maxsplit=1)]
-            if len(words) > 1 and name in words[1]:
+            # Check for PID or name match.
+            if name == get(words, 0, None) or (len(words) > 1 and name in words[1]):
                 try:
                     gdb.execute(f"detach", from_tty)
                 except gdb.error:
@@ -314,6 +316,10 @@ class NxUnwinder(Unwinder):
 
     @override
     def __call__(self, frame: gdb.PendingFrame, /) -> gdb.UnwindInfo | None:
+        print = (  # pyright: ignore[reportUnknownVariableType]
+            lambda *args, **kwargs: None  # pyright: ignore[reportUnknownLambdaType]
+        )
+
         proc = gdb.selected_inferior()
         name = frame.name()
         sp = frame.read_register("sp")  # data
@@ -377,5 +383,13 @@ class NxUnwinder(Unwinder):
 
         return None
 
+    @staticmethod
+    def install():
+        gdb.unwinder.register_unwinder(None, NxUnwinder(), replace=True)
 
-gdb.unwinder.register_unwinder(None, NxUnwinder(), replace=True)
+
+gdb.execute("alias unwind = python NxUnwinder.install()")
+gdb.execute("alias unwinder = python NxUnwinder.install()")
+gdb.execute("alias install-bt = python NxUnwinder.install()")
+gdb.execute("alias install-unwind = python NxUnwinder.install()")
+gdb.execute("alias install-unwinder = python NxUnwinder.install()")
