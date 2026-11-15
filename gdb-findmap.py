@@ -194,10 +194,11 @@ class PrintAddr(gdb.Command):
         args = [""] + shlex.split(arg)
 
         addr = int(args[1], 0)
-        map_offset = int(get(args, 2, default=ELF_DEFAULT_BASE))
+        map_offset = get(args, 2, default=ELF_DEFAULT_BASE)
+        if not isinstance(map_offset, int):
+            map_offset = int(map_offset, 0)
 
         # Get addresses.
-        proc = gdb.selected_inferior()
         mappings = get_mappings(from_tty)
         print_addr("", "", addr, mappings, map_offset)
 
