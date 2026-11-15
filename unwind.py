@@ -28,10 +28,15 @@ def perr(*args, **kwargs):
     print(*args, **kwargs, file=sys.stderr)
 
 
+# if we set up an import path, add a state module
+_Nx_fp_enabled = globals().get("_Nx_fp_enabled", False)
+# gdb. = getattr(gdb, "_Nx_fp_enabled", False)
+
+
 # https://developers.redhat.com/articles/2023/06/19/debugging-gdb-create-custom-stack-winders#building_an_example_use_case-h2
 class NxUnwinder(Unwinder):
     """Note: stack pointer reconstruction is wrong when unwinding past a prologue to a
-    function that called alloca(). If you want locals, run `python NxUnwinder.disable_fp()`.
+    function that called alloca(). If you want locals, run `disable-uw`.
     """
 
     def __init__(self):
@@ -39,16 +44,18 @@ class NxUnwinder(Unwinder):
         self.old_pc = None
         self.old_fp = None
 
-    fp_enabled: bool = False
+    # fp_enabled: bool = False
 
     @staticmethod
     def disable():
-        NxUnwinder.fp_enabled = False
+        global _Nx_fp_enabled
+        _Nx_fp_enabled = False
         gdb.invalidate_cached_frames()
 
     @staticmethod
     def enable():
-        NxUnwinder.fp_enabled = True
+        global _Nx_fp_enabled
+        _Nx_fp_enabled = True
         gdb.invalidate_cached_frames()
 
     @override
@@ -63,14 +70,14 @@ class NxUnwinder(Unwinder):
             self.old_fp = self.old_pc = None
 
         proc = gdb.selected_inferior()
-        name = frame.name()
+        name = frame.name()  # typeshed error: PendingFrame.name() is str | None!!!
         try:
             sp = frame.read_register("sp")  # data
             fp = frame.read_register("fp")  # data
             pc = frame.read_register("pc")  # code, .type = void (*)()
         except gdb.MemoryError as e:
-            perr(e)
-            perr(f"old_pc = {self.old_pc}, old_fp={self.old_fp}")
+            # perr(e)
+            # perr(f"old_pc = {self.old_pc}, old_fp={self.old_fp}")
             # if they're 0 we have bigger problems
             if not self.old_pc or not self.old_fp:
                 perr(f"old_pc = {self.old_pc}, old_fp={self.old_fp}")
@@ -80,25 +87,9 @@ class NxUnwinder(Unwinder):
 
         print(f"[{frame.level()}] {name} @ {pc}")
 
-        should_unwind = self.fp_enabled
-        # if frame.level() == 0 and not name:
-        #     mappings = get_mappings(False)
-        #     if any(pc == m.start for m in mappings):
-        #         # Your program has probably crashed. Skip frame 0 for sanity's sake.
-        #         # what am i doing
-        #         try:
-        #             self.old_fp = gdb.Value(read_word(proc, fp))
-        #             self.old_pc = gdb.Value(read_word(proc, int(fp) + 8))
-        #         except gdb.MemoryError:
-        #             perr(f"fp={int(fp):x}")
-        #             raise
-
-        #         sp = fp = self.old_fp
-        #         pc = self.old_pc
-        #         should_unwind = True
+        should_unwind = _Nx_fp_enabled
 
         # Unconditionally fix bt.
-        # typeshed error: pending_frame.name() is str | None!!!
         if frame.level() == 0 and name and re.match(r"^svc[A-Z]", name):
             # service call that's all prologue/epilogue with no stack return address
             self.old_pc = frame.read_register("lr")  # code
@@ -148,7 +139,7 @@ class NxUnwinder(Unwinder):
             )  # special=self.old_pc
 
             if name in TOP_LEVELS:
-                pass  # unwinding past the entry point gives gdb enough rope to hang itself on
+                return None  # unwinding past the entry point gives gdb enough rope to hang itself on
             else:
                 # this *will* be wrong if the caller ran alloca().
                 # if you want locals, run `python NxUnwinder.disable_fp()`.
@@ -182,10 +173,4 @@ def try_alias(cmd):
 # enable/disable unwinder
 try_alias("enable-uw = python NxUnwinder.enable()")
 try_alias("disable-uw = python NxUnwinder.disable()")
-gdb.execute("""define reload-uw2
-python
-_Enabled = NxUnwinder.fp_enabled
-import_shared('switch-gdb-tools/unwind.py')
-NxUnwinder.fp_enabled = _Enabled
-end
-end""")
+try_alias("reload-uw = python import_shared('switch-gdb-tools/unwind.py')")
