@@ -1,10 +1,9 @@
 import re
-import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
 if TYPE_CHECKING:
-    import gdb
+    from shared import *
 
 import gdb.unwinder
 from gdb.unwinder import Unwinder
@@ -22,10 +21,6 @@ TOP_LEVELS: set[str] = {"main", "_EntryWrap"}
 
 
 FP = "x29"
-
-
-def perr(*args, **kwargs):
-    print(*args, **kwargs, file=sys.stderr)
 
 
 # if we set up an import path, add a state module
@@ -173,4 +168,3 @@ def try_alias(cmd):
 # enable/disable unwinder
 try_alias("enable-uw = python NxUnwinder.enable()")
 try_alias("disable-uw = python NxUnwinder.disable()")
-try_alias("reload-uw = python import_shared('switch-gdb-tools/unwind.py')")

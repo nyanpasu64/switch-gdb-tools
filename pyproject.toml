@@ -1,0 +1,7 @@
+[project]
+# https://black.readthedocs.io/en/stable/usage_and_configuration/the_basics.html#t-target-version
+requires-python = ">=3.12"
+
+# https://github.com/DetachHead/basedpyright/issues/1702
+[tool.basedpyright]
+pythonVersion = "3.14"
